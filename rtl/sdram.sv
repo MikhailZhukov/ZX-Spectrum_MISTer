@@ -70,7 +70,13 @@ assign {SDRAM_DQMH,SDRAM_DQML} = SDRAM_A[12:11];
 // no burst configured
 localparam BURST_LENGTH        = 3'b000;   // 000=1, 001=2, 010=4, 011=8
 localparam ACCESS_TYPE         = 1'b0;     // 0=sequential, 1=interleaved
+`ifdef MISTER_DE25
+// DE25's IS42VM16320G-6 (1.8 V): CL2 tAC = 8.0 ns > 8.93 ns cycle at 112 MHz, so CL2 can never meet setup.
+// CL3 (tAC = 5.5 ns) with SDRAM_CLK at +135 deg leaves >1 ns of typical read setup at edge K+4.
+localparam CAS_LATENCY         = 3'd3;
+`else
 localparam CAS_LATENCY         = 3'd2;     // 2 for < 100MHz, 3 for >100MHz
+`endif
 localparam OP_MODE             = 2'b00;    // only 00 (standard operation) allowed
 localparam NO_WRITE_BURST      = 1'b1;     // 0= write burst enabled, 1=only single access write
 localparam MODE                = {3'b000, NO_WRITE_BURST, OP_MODE, CAS_LATENCY, ACCESS_TYPE, BURST_LENGTH};
@@ -106,7 +112,11 @@ reg save_we = 1;
 typedef enum
 {
 	STATE_STARTUP,
+`ifdef MISTER_DE25
+	STATE_OPEN_1, STATE_OPEN_1B, STATE_OPEN_2,
+`else
 	STATE_OPEN_1, STATE_OPEN_2,
+`endif
 	STATE_IDLE,	  STATE_IDLE_1, STATE_IDLE_2, STATE_IDLE_3,
 	STATE_IDLE_4, STATE_IDLE_5, STATE_IDLE_6, STATE_IDLE_7
 } state_t;
@@ -192,7 +202,13 @@ always @(posedge clk) begin
 			end
 		end
 
+`ifdef MISTER_DE25
+		// IS42VM16320G-6 tRCD = 18 ns; two clocks at 112 MHz are 17.86 ns, so leave 3 clocks (26.8 ns).
+		STATE_OPEN_1: state <= STATE_OPEN_1B;
+		STATE_OPEN_1B: state <= STATE_OPEN_2;
+`else
 		STATE_OPEN_1: state <= STATE_OPEN_2;
+`endif
 
 		STATE_OPEN_2: begin
 			SDRAM_A     <= {save_we & ~save_addr[0], save_we & save_addr[0], 2'b10, save_addr[22:14]};
