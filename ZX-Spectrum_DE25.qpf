@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The DE25-Nano (Agilex 5) revision of ZX-Spectrum, for Quartus Prime Pro 26.3 (de25/README.md).
+QUARTUS_VERSION = "26.3"
+PROJECT_REVISION = "ZX-Spectrum_DE25"

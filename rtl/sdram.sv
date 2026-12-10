@@ -30,9 +30,16 @@ module sdram
 (
    input             init,        // reset to initialize RAM
    input             clk,         // clock ~100MHz
+`ifdef MISTER_DE25
+   input             clk_ph,      // 112 MHz at +90 degrees from the core PLL, drives SDRAM_CLK directly
+`endif
                                   //
                                   // SDRAM_* - signals to the MT48LC16M16 chip
+`ifdef MISTER_DE25
+   inout      [15:0] SDRAM_DQ,    // 16 bit bidirectional data bus
+`else
    inout  reg [15:0] SDRAM_DQ,    // 16 bit bidirectional data bus
+`endif
    output reg [12:0] SDRAM_A,     // 13 bit multiplexed address bus
    output reg        SDRAM_DQML,  // two byte masks
    output reg        SDRAM_DQMH,  // 
@@ -88,6 +95,14 @@ reg [24:0] save_addr;
 reg [15:0] data;
 assign dout = save_addr[0] ? data[15:8] : data[7:0];
 
+`ifdef MISTER_DE25
+reg [15:0] dq_out;
+reg        dq_oe = 0;
+assign SDRAM_DQ = dq_oe ? dq_out : 16'bZ;
+`endif
+
+reg save_we = 1;
+
 typedef enum
 {
 	STATE_STARTUP,
@@ -103,11 +118,14 @@ always @(posedge clk) begin
 	reg  [7:0] new_data;
 	reg        new_we;
 	reg        new_rd;
-	reg        save_we = 1;
 
 	state_t state = STATE_STARTUP;
 
+`ifdef MISTER_DE25
+	dq_oe <= 0;
+`else
 	SDRAM_DQ <= 16'bZ;
+`endif
 	command  <= CMD_NOP;
 	refresh_count  <= refresh_count+1'b1;
 
@@ -180,7 +198,12 @@ always @(posedge clk) begin
 			SDRAM_A     <= {save_we & ~save_addr[0], save_we & save_addr[0], 2'b10, save_addr[22:14]};
 			if(save_we) begin
 				command  <= CMD_WRITE;
+`ifdef MISTER_DE25
+				dq_out   <= {new_data[7:0], new_data[7:0]};
+				dq_oe    <= 1;
+`else
 				SDRAM_DQ <= {new_data[7:0], new_data[7:0]};
+`endif
 				ready    <= 1;
 				state    <= STATE_IDLE_2;
 			end
@@ -207,6 +230,9 @@ always @(posedge clk) begin
 	end
 end
 
+`ifdef MISTER_DE25
+de25_sdram_clk sdramclk(.clk(clk_ph), .SDRAM_CLK(SDRAM_CLK));
+`else
 altddio_out
 #(
 	.extend_oe_disable("OFF"),
@@ -231,5 +257,6 @@ sdramclk_ddr
 	.sclr(1'b0),
 	.sset(1'b0)
 );
+`endif
 
 endmodule

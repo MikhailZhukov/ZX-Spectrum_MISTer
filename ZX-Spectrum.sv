@@ -27,6 +27,14 @@ assign USER_OUT = '1;
 assign VGA_F1 = 0;
 assign {UART_RTS, UART_TXD, UART_DTR} = 0;
 
+// Forward declarations for Quartus Prime Pro (identifiers used before their definitions below)
+wire [66:0] status;
+wire        ioctl_download;
+wire        tape_active;
+wire        cpu_p, cpu_n;
+reg  [4:0]  turbo = 5'b11111;
+reg         vsd_sel = 0;
+
 assign AUDIO_S   = 1;
 assign AUDIO_MIX = status[3:2];
 
@@ -61,7 +69,7 @@ localparam CONF_PLUS3 = "(+3) ";
 
 `include "build_id.v"
 localparam CONF_STR = {
-	"Spectrum;;",
+	"Spectrum;", `SYS_LW_CAPS ";",
 	"S0,TRDIMGDSKMGT,Load Disk;",
 	"F2,TAPCSWTZXPZX,Load Tape;",
 	"F4,Z80SNA,Load Snapshot;",
@@ -135,7 +143,19 @@ localparam CONF_STR = {
 wire locked;
 wire clk_sys, clk_56;
 wire clk_aud = clk_56;
+`ifdef MISTER_DE25
+wire clk_sdram;
 
+pll pll
+(
+	.refclk(CLK_50M),
+	.rst(0),
+	.outclk_0(clk_sys),
+	.outclk_1(clk_56),
+	.outclk_2(clk_sdram),
+	.locked(locked)
+);
+`else
 pll pll
 (
 	.refclk(CLK_50M),
@@ -144,6 +164,7 @@ pll pll
 	.outclk_1(clk_56),
 	.locked(locked)
 );
+`endif
 
 
 reg  ce_7mp;
@@ -163,32 +184,31 @@ reg  ce_half;
 wire ce_cpu_p = cpu_en & cpu_p & ~snap_ay_busy;
 wire ce_cpu_n = cpu_en & cpu_n & ~snap_ay_busy;
 
-wire cpu_p = ~&turbo ? ce_cpu_tp : ce_cpu_sp;
-wire cpu_n = ~&turbo ? ce_cpu_tn : ce_cpu_sn;
+assign cpu_p = ~&turbo ? ce_cpu_tp : ce_cpu_sp;
+assign cpu_n = ~&turbo ? ce_cpu_tn : ce_cpu_sn;
 
+reg [5:0] sys_counter = 0;
 always @(posedge clk_sys) begin
-	reg [5:0] counter = 0;
+	sys_counter <= sys_counter + 1'd1;
 
-	counter   <=  counter + 1'd1;
-
-	ce_7mp    <= !counter[3] & !counter[2:0];
-	ce_7mn    <=  counter[3] & !counter[2:0];
+	ce_7mp    <= !sys_counter[3] & !sys_counter[2:0];
+	ce_7mn    <=  sys_counter[3] & !sys_counter[2:0];
 
 	// split ce for relaxed fitting
-	ce_cpu_tp <= !(counter & turbo);
-	ce_tape   <= !(counter & turbo) & cpu_en & ~ss_active;
-	ce_wd1793 <= !(counter & turbo) & cpu_en & ~ss_active;
-	ce_u765   <= !(counter & turbo) & cpu_en & ~ss_active;
+	ce_cpu_tp <= !(sys_counter & turbo);
+	ce_tape   <= !(sys_counter & turbo) & cpu_en & ~ss_active;
+	ce_wd1793 <= !(sys_counter & turbo) & cpu_en & ~ss_active;
+	ce_u765   <= !(sys_counter & turbo) & cpu_en & ~ss_active;
 
-	ce_cpu_tn <= !((counter & turbo) ^ turbo ^ turbo[4:1]);
+	ce_cpu_tn <= !((sys_counter & turbo) ^ turbo ^ turbo[4:1]);
 
-	ce_spi    <= vsd_sel | ((status[33] | !counter[1]) & !counter[0]);
+	ce_spi    <= vsd_sel | ((status[33] | !sys_counter[1]) & !sys_counter[0]);
 
 	// every 2nd clock; ce_tape always falls on it (turbo[0] is 1)
-	ce_half   <= !counter[0];
+	ce_half   <= !sys_counter[0];
 end
 
-wire [4:0] turbo_req;
+reg [4:0] turbo_req;
 always_comb begin
 	casex({tape_active & ~status[6], status[24:22]})
 		 'b1XXX: turbo_req = 5'b00001;
@@ -220,7 +240,6 @@ always @(posedge clk_sys) begin
 	end
 end
 
-reg [4:0] turbo = 5'b11111;
 always @(posedge clk_sys) begin
 	reg [1:0] timeout;
 
@@ -255,7 +274,6 @@ wire [15:0] joy0 = ss_joy_block ? 16'd0 : joy0_hps;
 wire [15:0] joy1 = ss_joy_block ? 16'd0 : joy1_hps;
 wire  [1:0] buttons;
 wire        forced_scandoubler;
-wire [66:0] status;
 
 wire 			sd_rd_plus3;
 wire 			sd_wr_plus3;
@@ -294,7 +312,6 @@ wire        img_readonly;
 wire        ioctl_wr;
 wire [24:0] ioctl_addr;
 wire  [7:0] ioctl_dout;
-wire        ioctl_download;
 wire  [7:0] ioctl_index;
 wire        ioctl_wait;
 
@@ -302,8 +319,8 @@ wire        dl_dan = ioctl_download && ioctl_index[4:0] == 6;
 
 // Loading a cartridge turns the Dandanator option on.
 reg         opt_dan = 0;
+reg         old_dan = 0;
 always @(posedge clk_sys) begin
-	reg old_dan = 0;
 	old_dan <= dl_dan;
 	opt_dan <= old_dan & ~dl_dan & ~status[62];
 end
@@ -445,8 +462,8 @@ wire [7:0] cpu_din =
 					  port_ff;
 
 reg init_reset = 1;
+reg old_rst = 0;
 always @(posedge clk_sys) begin
-	reg old_rst = 0;
 	old_rst <= status[0];
 	if(old_rst & ~status[0]) init_reset <= 0;
 end
@@ -547,6 +564,9 @@ sdram ram
 	.*,
 	.init(~locked),
 	.clk(clk_sys),
+`ifdef MISTER_DE25
+	.clk_ph(clk_sdram),
+`endif
 	.dout(ram_dout),
 	.din (ram_din),
 	.addr(ram_addr),
@@ -721,16 +741,16 @@ reg         psg_active;
 wire        aud_reset = reset | psg_reset;
 
 reg  ce_ym;  //3.5MHz
+reg  [3:0] ym_counter = 0;
 always @(posedge clk_aud) begin
-	reg [3:0] counter = 0;
 	reg p1,p2,p3;
 	
 	p1 <= pause | ss_active;
 	p2 <= p1;
 	p3 <= p2;
 
-	counter <=  counter + 1'd1;
-	ce_ym   <= !counter & ~p3;
+	ym_counter <= ym_counter + 1'd1;
+	ce_ym   <= !ym_counter & ~p3;
 end
 
 wire        ce_gen, ay_valid;
@@ -779,13 +799,12 @@ turbosound turbosound
 );
 
 reg  ce_saa;  //8MHz
+reg  [3:0] saa_counter = 0;
 always @(posedge clk_aud) begin
-	reg [3:0] counter = 0;
-
-	counter <=  counter + 1'd1;
-	if(counter == 6) counter <= 0;
+	saa_counter <= saa_counter + 1'd1;
+	if(saa_counter == 6) saa_counter <= 0;
 	
-	ce_saa <= !counter;
+	ce_saa <= !saa_counter;
 end
 
 wire [7:0] saa_l;
@@ -1163,10 +1182,8 @@ end
 //////////////////   MMC   //////////////////
 
 reg [1:0] mmc_mode;
-reg       vsd_sel = 0;
+reg       vhd_en = 0;
 always @(posedge clk_sys) begin
-	reg vhd_en = 0;
-
 	if(img_mounted[1]) vhd_en <= |img_size;
 	if(RESET) vhd_en <= 0;
 	
@@ -1238,20 +1255,20 @@ assign SD_SCK  = sdclk  & ~vsd_sel;
 assign SD_MOSI = sdmosi & ~vsd_sel;
 
 reg sd_act;
+integer sd_act_timeout = 0;
 always @(posedge clk_sys) begin
 	reg old_mosi, old_miso;
-	integer timeout = 0;
 
 	old_mosi <= sdmosi;
 	old_miso <= sdmiso;
 
 	sd_act <= 0;
-	if(timeout < 1000000) begin
-		timeout <= timeout + 1;
+	if(sd_act_timeout < 1000000) begin
+		sd_act_timeout <= sd_act_timeout + 1;
 		sd_act <= 1;
 	end
 
-	if((old_mosi ^ sdmosi) || (old_miso ^ sdmiso)) timeout <= 0;
+	if((old_mosi ^ sdmosi) || (old_miso ^ sdmiso)) sd_act_timeout <= 0;
 end
  
 
@@ -1417,7 +1434,6 @@ wire        tape_dout_en;
 wire        tape_turbo;
 wire  [7:0] tape_dout;
 wire        tape_led;
-wire        tape_active;
 wire        tape_loaded;
 wire        tape_vin;
 
@@ -1456,15 +1472,15 @@ smart_tape tape
 );
 
 reg tape_act = 0;
+int tape_act_timeout = 0;
 always @(posedge clk_sys) begin
-	int timeout = 0;
 	reg old_vin;
 	
 	old_vin <= tape_vin;
 
 	tape_act <= 1;
-	if(old_vin ^ tape_vin) timeout <= 50000000;
-	else if(timeout) timeout <= timeout - 1;
+	if(old_vin ^ tape_vin) tape_act_timeout <= 50000000;
+	else if(tape_act_timeout) tape_act_timeout <= tape_act_timeout - 1;
 	else tape_act <= 0;
 end
 
@@ -1485,29 +1501,29 @@ ltc2308_tape ltc2308_tape
 reg       arch_set = 0;
 reg [5:0] arch;
 reg       arch_reset = 0;
+reg [7:0] arch_timeout = 0;
+reg       arch_setwait = 0;
 always @(posedge clk_sys) begin
-	reg [7:0] timeout = 0;
 	reg [6:1] old_Fn;
-	reg       setwait = 0;
 
 	arch_set <= 0;
 	old_Fn <= Fn[6:1];
 	if(mod == 2 && (old_Fn != Fn[6:1])) begin
-		if(~old_Fn[1] & Fn[1]) {setwait,arch_set,arch} <= {2'b11,ARCH_ZX48 }; // Alt+F1 - ZX 48
-		if(~old_Fn[2] & Fn[2]) {setwait,arch_set,arch} <= {2'b11,ARCH_ZX128}; // Alt+F2 - ZX 128/+2
-		if(~old_Fn[3] & Fn[3]) {setwait,arch_set,arch} <= {2'b11,ARCH_ZX3  }; // Alt+F3 - ZX 128 +3
-		if(~old_Fn[4] & Fn[4]) {setwait,arch_set,arch} <= {2'b11,ARCH_P48  }; // Alt+F4 - Pentagon 48
-		if(~old_Fn[5] & Fn[5]) {setwait,arch_set,arch} <= {2'b11,ARCH_P128 }; // Alt+F5 - Pentagon 128
-		if(~old_Fn[6] & Fn[6]) {setwait,arch_set,arch} <= {2'b11,ARCH_P1024}; // Alt+F6 - Pentagon 1024
+		if(~old_Fn[1] & Fn[1]) {arch_setwait,arch_set,arch} <= {2'b11,ARCH_ZX48 }; // Alt+F1 - ZX 48
+		if(~old_Fn[2] & Fn[2]) {arch_setwait,arch_set,arch} <= {2'b11,ARCH_ZX128}; // Alt+F2 - ZX 128/+2
+		if(~old_Fn[3] & Fn[3]) {arch_setwait,arch_set,arch} <= {2'b11,ARCH_ZX3  }; // Alt+F3 - ZX 128 +3
+		if(~old_Fn[4] & Fn[4]) {arch_setwait,arch_set,arch} <= {2'b11,ARCH_P48  }; // Alt+F4 - Pentagon 48
+		if(~old_Fn[5] & Fn[5]) {arch_setwait,arch_set,arch} <= {2'b11,ARCH_P128 }; // Alt+F5 - Pentagon 128
+		if(~old_Fn[6] & Fn[6]) {arch_setwait,arch_set,arch} <= {2'b11,ARCH_P1024}; // Alt+F6 - Pentagon 1024
 	end
 
-	if(timeout) timeout <= timeout - 1'd1;
+	if(arch_timeout) arch_timeout <= arch_timeout - 1'd1;
 	else arch_reset <= 0;
 
-	if(setwait && (arch_cur == arch)) begin
-		timeout <= '1;
+	if(arch_setwait && (arch_cur == arch)) begin
+		arch_timeout <= '1;
 		arch_reset <= 1;
-		setwait <= 0;
+		arch_setwait <= 0;
 	end
 end
 

@@ -85,6 +85,46 @@ localparam PREF_STATE_IDLE     = 0;
 localparam PREF_STATE_RD       = 1;
 localparam PREF_STATE_FINISH   = 2;
 
+`ifdef MISTER_DE25
+// Agilex 5: altera_syncram BIDIR_DUAL_PORT is single-clock only (error 272006 with clock1).
+// DE25 cores tie clk_spi to clk_sys (the virtual SD-over-SPI link to the HPS), so one clock drives both ports.
+altera_syncram #(
+	.operation_mode                    ("BIDIR_DUAL_PORT"),
+	.width_a                           (DW+1),
+	.widthad_a                         (AW+3),
+	.numwords_a                        (1<<(AW+3)),
+	.width_b                           (8),
+	.widthad_b                         (11),
+	.numwords_b                        (2048),
+	.clock_enable_input_a              ("BYPASS"),
+	.clock_enable_input_b              ("BYPASS"),
+	.clock_enable_output_a             ("BYPASS"),
+	.clock_enable_output_b             ("BYPASS"),
+	.outdata_reg_a                     ("UNREGISTERED"),
+	.outdata_reg_b                     ("UNREGISTERED"),
+	.outdata_aclr_a                    ("NONE"),
+	.outdata_aclr_b                    ("NONE"),
+	.read_during_write_mode_port_a     ("NEW_DATA_NO_NBE_READ"),
+	.read_during_write_mode_port_b     ("NEW_DATA_NO_NBE_READ"),
+	.read_during_write_mode_mixed_ports("DONT_CARE"),
+	.power_up_uninitialized            ("FALSE"),
+	.ram_block_type                    ("M20K"),
+	.intended_device_family            ("Agilex 5"),
+	.lpm_type                          ("altera_syncram")
+) sdbuf
+(
+	.clock0    (clk_sys),
+	.address_a ({sd_buf,sd_buff_addr}),
+	.data_a    (sd_buff_dout),
+	.wren_a    (sd_ack & sd_buff_wr),
+	.q_a       (sd_buff_din),
+
+	.address_b ({spi_buf,buffer_ptr}),
+	.data_b    (buffer_din),
+	.wren_b    (buffer_wr),
+	.q_b       (buffer_dout)
+);
+`else
 altsyncram sdbuf
 (
 	.clock0    (clk_sys),
@@ -139,6 +179,7 @@ defparam
 	sdbuf.width_byteena_a = 1,
 	sdbuf.width_byteena_b = 1,
 	sdbuf.wrcontrol_wraddress_reg_b = "CLOCK1";
+`endif
 
 reg [26:0] csd_size;
 reg        csd_sdhc;

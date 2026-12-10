@@ -56,7 +56,7 @@ module tape
 
 	input         rd_en,
 	output        rd,
-	output [24:0] addr,
+	output reg [24:0] addr,
 	input   [7:0] din
 );
 

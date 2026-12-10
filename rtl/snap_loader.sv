@@ -34,7 +34,7 @@ module snap_loader #(parameter ARCH_ZX48, ARCH_ZX128, ARCH_ZX3, ARCH_P128, ARCH_
 	output [211:0] REG,
 	output         REGSet,
 
-	output  [24:0] addr,
+	output reg [24:0] addr,
 	output   [7:0] dout,
 	output         wr,
 
@@ -269,8 +269,9 @@ dpram #(.DATAWIDTH(8), .ADDRWIDTH(14)) sna128_buf
 );
 
 reg        hdrv1;
-reg  [7:0] snap_hdrlen;
+reg [7:0] snap_hdrlen;
 reg [24:0] addr_pre;
+reg [1:0] hold = 0;
 always_ff @(posedge clk_sys) begin
 	reg       old_download;
 	//reg [7:0] snap_mhw;
@@ -283,7 +284,6 @@ always_ff @(posedge clk_sys) begin
 	reg       wren;
 	reg [7:0] cnt;
 	reg       finish;
-	reg [1:0] hold = 0;
 	
 	hdrv1 <= (snap_hdrlen == 30);
 
