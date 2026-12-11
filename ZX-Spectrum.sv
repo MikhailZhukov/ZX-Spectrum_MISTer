@@ -148,9 +148,8 @@ wire clk_sdram;
 
 pll pll
 (
-	.refclk(PLL_REFCLK),
-	.rst(PLL_REFRST),
-	.clk_fab(CLK_50M),
+	.refclk(CLK_50M),
+	.rst(0),
 	.outclk_0(clk_sys),
 	.outclk_1(clk_56),
 	.outclk_2(clk_sdram),
@@ -523,12 +522,18 @@ wire [7:0] cpu_din =
 		scorp    ? 8'hFF                                      :
 					  port_ff;
 
+`ifdef MISTER_DE25
+// sys_top_de25 holds RESET through configuration and INIT_HOLD (~40 ms) after the fabric release,
+// and Tasty_MiSTer does not pulse status[0] for cores without a built-in manifest.
+reg init_reset = 0;
+`else
 reg init_reset = 1;
 reg old_rst = 0;
 always @(posedge clk_sys) begin
 	old_rst <= status[0];
 	if(old_rst & ~status[0]) init_reset <= 0;
 end
+`endif
 
 reg NMI;
 reg old_F11;
