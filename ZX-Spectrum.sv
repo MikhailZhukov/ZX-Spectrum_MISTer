@@ -1330,7 +1330,9 @@ divmmc divmmc
 // Serve Spectrum/128K/+3/Shadow/TR-DOS/+D ROM reads straight from the on-chip 256 KiB M20K ROM
 // (1-cycle latency, long before the Z80 samples DI). DivMMC (0x140000..0x14FFFF) and Dandanator
 // still come from SDRAM.
-assign rom_byp_addr = {page_rom[1:0], addr[13:0]};
+// boot.rom is preloaded at 0x150000 while ram_addr maps page_rom at 0x140000 + page_rom*0x4000,
+// so the matching M20K chunk is (page_rom - 4) (page_rom == 3 is DivMMC at 0x14C000, excluded above).
+assign rom_byp_addr = {page_rom - 4'd4, addr[13:0]};
 assign rom_byp_hit  = pre_done & ~mmc_rom_en & ~dan_rom & ~scorp & ~|addr[15:14] & (|page_rom[3:2]);
 `endif
 

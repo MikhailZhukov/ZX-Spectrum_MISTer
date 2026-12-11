@@ -203,7 +203,15 @@ always @(posedge clk) begin
 		STATE_IDLE_6: state <= STATE_IDLE_5;
 		STATE_IDLE_5: state <= STATE_IDLE_4;
 		STATE_IDLE_4: state <= STATE_IDLE_3;
+`ifdef MISTER_DE25
+		// Keep DQ driven one extra clock after a single write (tDH margin), while read waits pass through tri-stated.
+		STATE_IDLE_3: begin
+			if(save_we) dq_oe <= 1;
+			state <= STATE_IDLE_2;
+		end
+`else
 		STATE_IDLE_3: state <= STATE_IDLE_2;
+`endif
 		STATE_IDLE_2: state <= STATE_IDLE_1;
 		STATE_IDLE_1: begin
 			state      <= STATE_IDLE;
@@ -244,11 +252,14 @@ always @(posedge clk) begin
 				command  <= CMD_WRITE;
 `ifdef MISTER_DE25
 				dq_oe    <= 1;
+				// IS42VM16320G-6 tDAL = tWR + tRP = 32 ns: 3 clocks at 112 MHz (26.8 ns) are too short
+				// before the next CMD_ACTIVE; 4 clocks (35.7 ns) via STATE_IDLE_3 meet tDAL.
+				state    <= STATE_IDLE_3;
 `else
 				SDRAM_DQ <= {new_data[7:0], new_data[7:0]};
+				state    <= STATE_IDLE_2;
 `endif
 				ready    <= 1;
-				state    <= STATE_IDLE_2;
 			end
 			else begin
 				command  <= CMD_READ;
