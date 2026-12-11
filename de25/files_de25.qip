@@ -23,6 +23,7 @@ set_global_assignment -name SYSTEMVERILOG_FILE [file join $::quartus(qip_path) .
 set_global_assignment -name SYSTEMVERILOG_FILE [file join $::quartus(qip_path) ../sys/ltc2308.sv ]
 set_global_assignment -name VERILOG_FILE [file join $::quartus(qip_path) ../rtl/jt12/jt03.v ]
 set_global_assignment -name SYSTEMVERILOG_FILE [file join $::quartus(qip_path) dpram_a5.sv ]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $::quartus(qip_path) boot_rom_a5.sv ]
 set_global_assignment -name VHDL_FILE [file join $::quartus(qip_path) ../rtl/jt12/jt12.vhd ]
 set_global_assignment -name VERILOG_FILE [file join $::quartus(qip_path) ../rtl/jt12/jt12_top.v ]
 set_global_assignment -name VERILOG_FILE [file join $::quartus(qip_path) ../rtl/jt12/jt03_acc.v ]

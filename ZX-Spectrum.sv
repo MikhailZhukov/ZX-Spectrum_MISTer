@@ -241,12 +241,73 @@ always @(posedge clk_sys) begin
 	end
 end
 
+`ifdef MISTER_DE25
+// Tasty_MiSTer (the DE25 card's Main) only uploads boot.rom for cores in its built-in registry;
+// Spectrum is not in it, so preload the 256 KiB boot ROM from M20K into SDRAM at 0x150000 first.
+reg        pre_done = 0;
+reg  [2:0] pre_state = 0;
+reg [17:0] pre_addr = 0;
+reg        pre_we = 0;
+reg [17:0] rom_addr = 0;
+wire [7:0] rom_dout;
+
+boot_rom_a5 u_boot_rom
+(
+	.clk  (clk_sys),
+	.addr (rom_addr),
+	.q    (rom_dout)
+);
+
+wire pre_active = ~pre_done;
+
+always @(posedge clk_sys) begin
+	if(~locked) begin
+		pre_done  <= 0;
+		pre_state <= 0;
+		pre_addr  <= 0;
+		rom_addr  <= 0;
+		pre_we    <= 0;
+	end else if(pre_active) begin
+		case(pre_state)
+			0: if(ram_ready) begin
+				rom_addr  <= pre_addr;
+				pre_state <= 1;
+			end
+			1: pre_state <= 2;
+			2: begin
+				pre_we    <= 1;
+				pre_state <= 3;
+			end
+			3: begin
+				pre_we <= 0;
+				if(~ram_ready) pre_state <= 4;
+			end
+			default: if(ram_ready) begin
+				if(&pre_addr) pre_done <= 1;
+				else begin
+					pre_addr  <= pre_addr + 1'd1;
+					pre_state <= 0;
+				end
+			end
+		endcase
+	end else pre_we <= 0;
+end
+`else
+wire pre_active = 1'b0;
+wire pre_we = 1'b0;
+wire [17:0] pre_addr = 18'd0;
+wire [7:0] rom_dout = 8'd0;
+`endif
+
 always @(posedge clk_sys) begin
 	reg [1:0] timeout;
 
 	if(cpu_n) begin
 		if(timeout) timeout <= timeout + 1'd1;
-		if(turbo != turbo_req) begin
+		if(pre_active) begin
+			cpu_en  <= 0;
+			timeout <= 1;
+		end else if(turbo != turbo_req) begin
 			cpu_en  <= 0;
 			timeout <= 1;
 			turbo   <= turbo_req;
@@ -554,7 +615,12 @@ always_comb begin
 		'b000: ram_we = (mmc_ram_en | page_special | addr[15] | addr[14] | (~dan_rom & ~scorp & (plusd_mem | mf128_mem) & addr[13]) | (~dan_rom & scorp & scorp_1ffd[0] & ~addr[14] & ~addr[15])) & ~nMREQ & ~nWR;
 	endcase
 
-	if(ss_active) begin
+	if(pre_active) begin
+		ram_addr = 25'h150000 + {7'd0, pre_addr};
+		ram_din  = rom_dout;
+		ram_rd   = 0;
+		ram_we   = pre_we;
+	end else if(ss_active) begin
 		ram_addr = {7'd0, addr[15] ? (addr[14] ? ss_bank : 4'd2) : 4'd5, addr[13:0]};
 		if(~addr[15] & ~addr[14]) ram_we = 0;
 	end
