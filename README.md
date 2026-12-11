@@ -142,6 +142,44 @@ CPU speed will reset to original.
 ### Download precompiled binaries and system ROMs:
 Go to [releases](https://github.com/MiSTer-devel/ZX-Spectrum_MISTer/tree/master/releases) folder.
 
+### DE25-Nano port (Quartus Pro 26.3, generation 1)
+
+This branch (`de25-zx`) ports the core to the **Terasic DE25-Nano** (Agilex 5) using the MiSTer `de25-framework`
+(`Template_MiSTer`, branch `de25-framework`) and **Quartus Pro 26.3**. It targets the HPS-first **generation 1**
+base image (`ghrd.hps.jic`, HPS IO hash `DF9589F2…`). Changes to shared RTL are guarded by `MISTER_DE25` or only
+fix declaration order, so the DE10 build is unaffected.
+
+**Building**
+
+1. Fetch Altera's pinned HPS/EMIF baseline: `de25/tools/fetch-baseline.sh`.
+2. Build with Quartus Pro 26.3 (Agilex 5 licence required):
+   - with a local Quartus install: `QUARTUS_RUN=$PWD/de25/tools/quartus-local.sh sh de25/tools/build.sh`
+   - or with the pinned container (`de25/tools/quartus-image.sh`): `de25/tools/build.sh`
+3. Copy `output_files/ZX-Spectrum_DE25.core.rbf` to `_Other/ZX-Spectrum_DE25.rbf` on the MiSTer data partition
+   (the matching `.json` manifest can sit beside it).
+
+The 256 KiB `boot.rom` is preloaded from on-chip M20K (`rtl/boot_rom.mif`) into SDRAM at `0x150000` before the
+Z80 is released, so no `boot.rom` upload from Main is needed. Images are built for a **50 MHz** `CLOCK1_50`
+reference by default (`DE25_REFCLK_MHZ=100` builds the 100 MHz variant).
+
+**Verified on a DE25-Nano (generation 1 base)**
+
+- **CPU:** full **ZEXALL** run passes (all 68 test groups report `OK`, documented and undocumented instructions/flags).
+- **Floating bus:** `float48k.tap` reproduces the Ferranti ULA `bitmap attr bitmap attr FF FF FF FF` slot pattern.
+- **Interrupts:** IM 1 and IM 2 work (`im0_im2_irq.tap` reports `Machine uses early timings`).
+- **Software:** 128K menu/BASIC, `.tap` loading, Dizzy and Berzerk run stably (SDRAM runs at 112 MHz, CL3, +135°,
+  with 3-cycle `tRCD` and 4-cycle write-to-active `tDAL`).
+- **Savestates:** mount a `.sav` card in OSD **Savestate Disk** (`SC2`). Open the slot browser in-game with
+  **Insert** (PC keyboard) or the gamepad **Savestates** button; `S` = save, `L` = load, `N` = name, `Esc` = exit.
+  Create a blank 64-slot card with `tools/savestates_rom/savestate_manager.html` (**New card…**).
+
+**Known differences from the DE10 core**
+
+- **IM 0 interrupt acknowledge:** `T80pa` drives `MREQ_n` low during `IntCycle`, so `cpu_din` reads memory instead
+  of the floating bus (`im0_im2_irq.tap` prints `IM 0 response unknown` instead of `= 13T`). IM 1 and IM 2 are unaffected.
+- **Esc key:** as on the DE10 core, `Esc` is Spectrum `Caps Shift + Space` (`BREAK`) and interrupts a running
+  program back to BASIC.
+
 ### boot.rom Structure
 
 boot.rom is a collection of required ROMs, however it does not contain a full set of ROMs for each supported machine and/or hardware, it only includes the necessary subset.
