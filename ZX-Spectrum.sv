@@ -148,8 +148,9 @@ wire clk_sdram;
 
 pll pll
 (
-	.refclk(CLK_50M),
-	.rst(0),
+	.refclk(PLL_REFCLK),
+	.rst(PLL_REFRST),
+	.clk_fab(CLK_50M),
 	.outclk_0(clk_sys),
 	.outclk_1(clk_56),
 	.outclk_2(clk_sdram),
@@ -1009,6 +1010,17 @@ wire       tmx_avail = ~status[13] & ~trdos_en;
 wire       snow_ena = status[25] & &turbo & ~plus3;
 wire       I,R,G,B;
 wire [7:0] ulap_color;
+
+`ifdef MISTER_DE25_ZX_DIAG
+assign ZX_DIAG[0] = locked;            // core IOPLL (112/56 MHz) locked
+assign ZX_DIAG[1] = ram_ready;         // SDRAM startup sequence finished
+assign ZX_DIAG[2] = cpu_en;            // Z80 clock enabled
+assign ZX_DIAG[3] = ~nMREQ & ~nRD;     // Z80 memory read strobe
+assign ZX_DIAG[4] = HSync;             // ULA hsync
+assign ZX_DIAG[5] = VSync;             // ULA vsync
+assign ZX_DIAG[6] = ~HBlank & ~VBlank; // ULA active picture region
+assign ZX_DIAG[7] = |{R, G, B};        // non-black pixel from ULA
+`endif
 
 wire       contend_p3 = page_special ?
                         ((addr[15:14] == 2'b11) ? (~page_reg_plus3[2] & page_reg_plus3[1]) : |page_reg_plus3[2:1]) :

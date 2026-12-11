@@ -103,6 +103,10 @@ output        FB_PAL_WR,
 
 output        LED_USER,  // 1 - ON, 0 - OFF.
 
+`ifdef MISTER_DE25_ZX_DIAG
+output  [7:0] ZX_DIAG,
+`endif
+
 // b[1]: 0 - LED status is system status OR'd with b[0]
 //       1 - LED status is controled solely by b[0]
 // hint: supply 2'b00 to let the system control the LED.

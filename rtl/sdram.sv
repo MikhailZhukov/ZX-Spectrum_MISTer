@@ -95,7 +95,12 @@ wire [2:0] CMD_AUTO_REFRESH    = 3'b001;
 wire [2:0] CMD_LOAD_MODE       = 3'b000;
 
 reg [13:0] refresh_count = startup_refresh_max - sdram_startup_cycles;
+`ifdef MISTER_DE25
+// SDRAM_CLK runs from user mode (PLL_REFCLK): keep the bus at NOP until clk_sys starts the init walk.
+reg  [2:0] command = 3'b111;
+`else
 reg  [2:0] command;
+`endif
 reg [24:0] save_addr;
 
 reg [15:0] data;

@@ -609,7 +609,12 @@ wire led_d =  led_disk[1]  ? ~led_disk[0]  : ~(led_disk[0] | gp_out[29]);
 wire led_u = ~led_user;
 
 // DE10's board LED map; the DE25 LEDs' polarity is unmeasured.
+`ifdef MISTER_DE25_ZX_DIAG
+wire [7:0] zx_diag;
+assign LED = zx_diag;
+`else
 assign LED = (led_overtake & led_state) | (~led_overtake & {1'b0,led_locked,1'b0, ~led_p, 1'b0, ~led_d, 1'b0, ~led_u});
+`endif
 
 // No I/O board on this board: the digital-I/O flag is SW[3], as on a DE10 without one.
 wire io_dig = SW[3];
@@ -3000,6 +3005,9 @@ emu emu
 	.VGA_DE(de_emu),
 	.VGA_F1(f1),
 	.VGA_SCALER(vga_force_scaler),
+`ifdef MISTER_DE25_ZX_DIAG
+	.ZX_DIAG(zx_diag),
+`endif
 	.VGA_DISABLE(VGA_DISABLE),
 
 `ifdef MISTER_DE25_VIDEO
