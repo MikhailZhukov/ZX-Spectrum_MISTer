@@ -94,6 +94,8 @@ reg   [1:0] sd_block = 0;
 reg         format;
 reg         buff_wr;
 reg   [7:0] spt_addr;
+reg         scan_active = 0;
+wire        wre;
 generate
 	if(RWMODE) begin
 		wd1793_dpram sbuf
@@ -268,7 +270,7 @@ always @(posedge clk_sys) begin
 end
 
 wire        rde = rd & io_en;
-wire        wre = wr & io_en;
+assign      wre = wr & io_en;
 always @(posedge clk_sys) begin
 	reg old_wr, old_rd;
 
@@ -751,7 +753,6 @@ always @(posedge clk_sys) begin
 	end
 end
 
-reg        scan_active = 0;
 reg [19:0] scan_addr;
 reg        scan_wr;
 
@@ -889,7 +890,7 @@ module wd1793_dpram #(parameter DATAWIDTH=8, ADDRWIDTH=11)
 	output reg [DATAWIDTH-1:0] q_b
 );
 
-logic [DATAWIDTH-1:0] ram[0:(1<<ADDRWIDTH)-1];
+(* ramstyle = "M20K, no_rw_check" *) logic [DATAWIDTH-1:0] ram[0:(1<<ADDRWIDTH)-1];
 
 always_ff@(posedge clock) begin
 	if(wren_a) begin

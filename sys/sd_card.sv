@@ -85,6 +85,13 @@ localparam PREF_STATE_IDLE     = 0;
 localparam PREF_STATE_RD       = 1;
 localparam PREF_STATE_FINISH   = 2;
 
+reg  [8:0] buffer_ptr;
+reg  [7:0] buffer_din;
+wire [7:0] buffer_dout;
+reg        buffer_wr;
+
+reg  [1:0] sd_buf, spi_buf;
+
 `ifdef MISTER_DE25
 // Agilex 5: altera_syncram BIDIR_DUAL_PORT is single-clock only (error 272006 with clock1).
 // DE25 cores tie clk_spi to clk_sys (the virtual SD-over-SPI link to the HPS), so one clock drives both ports.
@@ -201,13 +208,6 @@ end
 
 wire [127:0] CSD = {1'b0,csd_sdhc,6'h00,8'h0e,8'h00,8'h32,8'h5b,8'h59,6'h00,csd_size,7'h7f,8'h80,8'h0a,8'h40,8'h40,8'hf1};
 wire [127:0] CID = {8'hcd,8'hc7,8'h00,8'h93,8'h6f,8'h2f,8'h73,8'h00,8'h00,8'h44,8'h32,8'h38,8'h34,8'h00,8'h00,8'h3e};
-
-reg  [8:0] buffer_ptr;
-reg  [7:0] buffer_din;
-wire [7:0] buffer_dout;
-reg        buffer_wr;
-
-reg  [1:0] sd_buf, spi_buf;
 
 reg  [6:0] sbuf;
 reg  [2:0] bit_cnt;

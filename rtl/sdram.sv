@@ -126,25 +126,48 @@ typedef enum
 	STATE_IDLE_4, STATE_IDLE_5, STATE_IDLE_6, STATE_IDLE_7
 } state_t;
 
+`ifdef MISTER_DE25
+// Quartus Pro re-applies an initializer inside an always block on every clock (Warning 16754),
+// pinning state at STATE_STARTUP and constant-folding the read/write FSM out of the netlist.
+state_t state = STATE_STARTUP;
+`endif
+
 always @(posedge clk) begin
+`ifndef MISTER_DE25
+	state_t state = STATE_STARTUP;
+`endif
 	reg old_we, old_rd;
+`ifdef MISTER_DE25
+	// Measured on the fitted netlist (Slow 100C): SDRAM_CLK reaches PIN_R11 in 7.13 ns after the PLL
+	// counter; commands/DQ leave the IOB in ~4.4 ns, and clk_sys reaches the capture FFs in ~2.5 ns.
+	// With SDRAM_CLK at +135 deg (3.35 ns), CMD_READ is latched at K = 10.48 ns; a CL3 read drives DQ
+	// in [K+3+tAC .. K+4+tOH] = [42.76 .. >=48.69 ns] at the pins (~44.8 ns at the capture FF).
+	// DE25_RD_TAP=4 samples DQ at K+4 (47.14 ns at the FF): >3.9 ns setup, >0.5 ns worst-case hold.
+	localparam DE25_RD_TAP = 4;
+	reg [4:0] data_ready_delay;
+`else
 	reg [CAS_LATENCY:0] data_ready_delay;
+`endif
 
 	reg  [7:0] new_data;
 	reg        new_we;
 	reg        new_rd;
 
-	state_t state = STATE_STARTUP;
-
 `ifdef MISTER_DE25
 	dq_oe <= 0;
+	// Load dq_out every clock without an enable so it shares the IOB enable with dq_oe (Retro25).
+	dq_out <= {new_data[7:0], new_data[7:0]};
 `else
 	SDRAM_DQ <= 16'bZ;
 `endif
 	command  <= CMD_NOP;
 	refresh_count  <= refresh_count+1'b1;
 
+`ifdef MISTER_DE25
+	data_ready_delay <= {1'b0, data_ready_delay[4:1]};
+`else
 	data_ready_delay <= {1'b0, data_ready_delay[CAS_LATENCY:1]};
+`endif
 
 	if(data_ready_delay[0]) {ready, data}  <= {1'b1, SDRAM_DQ};
 
@@ -220,7 +243,6 @@ always @(posedge clk) begin
 			if(save_we) begin
 				command  <= CMD_WRITE;
 `ifdef MISTER_DE25
-				dq_out   <= {new_data[7:0], new_data[7:0]};
 				dq_oe    <= 1;
 `else
 				SDRAM_DQ <= {new_data[7:0], new_data[7:0]};
@@ -230,7 +252,11 @@ always @(posedge clk) begin
 			end
 			else begin
 				command  <= CMD_READ;
+`ifdef MISTER_DE25
+				data_ready_delay[DE25_RD_TAP] <= 1;
+`else
 				data_ready_delay[CAS_LATENCY] <= 1;
+`endif
 				state    <= STATE_IDLE_5;
 			end
 		end

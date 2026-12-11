@@ -35,6 +35,36 @@ wire        cpu_p, cpu_n;
 reg  [4:0]  turbo = 5'b11111;
 reg         vsd_sel = 0;
 
+wire  [7:0] cpu_din;
+wire [211:0] snap_REG;
+wire        snap_REGSet;
+wire        snap_hwset;
+wire [211:0] ss_dir;
+wire        ss_dir_set;
+wire        ss_cpu_reset;
+wire        ss_active;
+wire        ss_joy_block;
+wire  [7:0] ss_ula_q;
+wire  [2:0] ss_ula_border;
+reg         NMI;
+wire [14:0] vram_addr;
+wire  [7:0] vram_dout;
+wire        tmx_avail;
+wire        need_apply;
+reg         en1080p;
+reg  [9:0]  vcrop;
+wire        mmc_ready;
+wire        sdss, sdclk, sdmosi, sdmiso;
+wire        tape_loaded;
+wire        tape_aud;
+reg         arch_set = 0;
+wire        gs_sel;
+wire [20:0] gs_mem_addr;
+wire  [7:0] gs_mem_dout, gs_mem_din;
+wire        gs_mem_rd, gs_mem_wr, gs_mem_ready;
+reg   [7:0] gs_mem_mask;
+reg         new_vmode = 0;
+
 assign AUDIO_S   = 1;
 assign AUDIO_MIX = status[3:2];
 
@@ -247,29 +277,30 @@ reg        pre_done = 0;
 reg  [2:0] pre_state = 0;
 reg [17:0] pre_addr = 0;
 reg        pre_we = 0;
-reg [17:0] rom_addr = 0;
 wire [7:0] rom_dout;
+wire [17:0] rom_byp_addr;
+wire        rom_byp_hit;
+reg         rom_byp_hit_q = 0;
+wire        pre_active = ~pre_done;
 
 boot_rom_a5 u_boot_rom
 (
 	.clk  (clk_sys),
-	.addr (rom_addr),
+	.addr (pre_active ? pre_addr : rom_byp_addr),
 	.q    (rom_dout)
 );
 
-wire pre_active = ~pre_done;
+always @(posedge clk_sys) rom_byp_hit_q <= rom_byp_hit;
 
 always @(posedge clk_sys) begin
 	if(~locked) begin
 		pre_done  <= 0;
 		pre_state <= 0;
 		pre_addr  <= 0;
-		rom_addr  <= 0;
 		pre_we    <= 0;
 	end else if(pre_active) begin
 		case(pre_state)
 			0: if(ram_ready) begin
-				rom_addr  <= pre_addr;
 				pre_state <= 1;
 			end
 			1: pre_state <= 2;
@@ -296,6 +327,9 @@ wire pre_active = 1'b0;
 wire pre_we = 1'b0;
 wire [17:0] pre_addr = 18'd0;
 wire [7:0] rom_dout = 8'd0;
+wire [17:0] rom_byp_addr = 18'd0;
+wire rom_byp_hit = 1'b0;
+wire rom_byp_hit_q = 1'b0;
 `endif
 
 always @(posedge clk_sys) begin
@@ -441,7 +475,7 @@ hps_io #(.CONF_STR(CONF_STR), .VDNUM(3)) hps_io
 );
 
 reg  [2:0] cur_mode = 0;
-wire       need_apply = status[12:10] != cur_mode;
+assign need_apply = status[12:10] != cur_mode;
 
 always @(posedge clk_sys) begin
 	if(reset) cur_mode <= status[12:10];
@@ -503,9 +537,9 @@ T80pa cpu
 	.DIRSet(snap_REGSet | ss_dir_set)
 );
 
-wire [7:0] cpu_din =  
+assign cpu_din =  
 		ss_dout_en ? ss_dout                                  :
-		~nMREQ   ? (tape_dout_en ? tape_dout : ram_dout)      :
+		~nMREQ   ? (tape_dout_en ? tape_dout : (rom_byp_hit_q ? rom_dout : ram_dout))      :
 		~io_rd   ? port_ff                                    :
 		// non-Turbo base model: #1FFD reads return #FF, #7FFD is write-only
 		(scorp & (addr[14:0] == 15'h1FFD)) ? 8'hFF            :
@@ -535,7 +569,6 @@ always @(posedge clk_sys) begin
 end
 `endif
 
-reg NMI;
 reg old_F11;
 wire mni_pulse = ~old_F11 & Fn[11] & (mod[2:1] == 0); // F11 rising edge, mod 0/1 -> MNI
 always @(posedge clk_sys) begin
@@ -925,14 +958,6 @@ gs #("rtl/gs105b.mif") gs
 	.OUTR(gs_r)
 );
 
-wire [20:0] gs_mem_addr;
-wire  [7:0] gs_mem_dout;
-wire  [7:0] gs_mem_din;
-wire        gs_mem_rd;
-wire        gs_mem_wr;
-wire        gs_mem_ready;
-reg   [7:0] gs_mem_mask;
-
 always_comb begin
 	gs_mem_mask = 0;
 	case(status[21:20])
@@ -955,7 +980,7 @@ ddram ddram
 	.ready(gs_mem_ready)
 );
 
-wire gs_sel = (addr[7:0] ==? 'b1011?011) & ~&status[21:20];
+assign gs_sel = (addr[7:0] ==? 'b1011?011) & ~&status[21:20];
 
 // Covox: write-only 8-bit DAC
 // #FB         - mono (Pentagon/classic)
@@ -1050,8 +1075,6 @@ assign AUDIO_R = audio_r;
 ////////////////////   VIDEO   ///////////////////
 wire        ce_cpu_sn;
 wire        ce_cpu_sp;
-wire [14:0] vram_addr;
-wire  [7:0] vram_dout;
 wire  [7:0] port_ff;
 wire        ulap_sel;
 wire  [7:0] ulap_dout;
@@ -1077,7 +1100,7 @@ wire [1:0] scale = status[16:15];
 wire       HSync, VSync, HBlank, VBlank;
 wire       ulap_ena, ulap_mono, mode512;
 wire       ulap_avail = ~status[14] & ~trdos_en;
-wire       tmx_avail = ~status[13] & ~trdos_en;
+assign tmx_avail = ~status[13] & ~trdos_en;
 wire       snow_ena = status[25] & &turbo & ~plus3;
 wire       I,R,G,B;
 wire [7:0] ulap_color;
@@ -1133,7 +1156,6 @@ always @(posedge CLK_VIDEO) if (ce_pix) begin
 	endcase
 end
 
-reg [9:0] vcrop;
 wire [1:0] overscan = status[58:57];
 reg [1:0] wide;
 always @(posedge CLK_VIDEO) begin
@@ -1151,7 +1173,6 @@ always @(posedge CLK_VIDEO) begin
 	end
 end
 
-reg en1080p;
 always @(posedge CLK_VIDEO) en1080p <= (HDMI_WIDTH == 1920) && (HDMI_HEIGHT == 1080);
 
 wire [1:0] ar = status[5:4];
@@ -1187,7 +1208,6 @@ video_mixer #(.LINE_LENGTH(896), .GAMMA(1)) video_mixer
 
 assign VGA_SL = {scale==3, scale==2};
 
-reg new_vmode = 0;
 always @(posedge clk_sys) begin
 	reg [2:0] vmode;
 	
@@ -1284,7 +1304,6 @@ wire       mmc_mem_en;
 wire       mmc_rom_en;
 wire       mmc_ram_en;
 wire [3:0] mmc_ram_bank;
-wire       mmc_ready;
 
 divmmc divmmc
 (
@@ -1307,11 +1326,16 @@ divmmc divmmc
 	.spi_do(sdmosi)
 );
 
-wire sdss;
-wire sdclk;
+`ifdef MISTER_DE25
+// Serve Spectrum/128K/+3/Shadow/TR-DOS/+D ROM reads straight from the on-chip 256 KiB M20K ROM
+// (1-cycle latency, long before the Z80 samples DI). DivMMC (0x140000..0x14FFFF) and Dandanator
+// still come from SDRAM.
+assign rom_byp_addr = {page_rom[1:0], addr[13:0]};
+assign rom_byp_hit  = pre_done & ~mmc_rom_en & ~dan_rom & ~scorp & ~|addr[15:14] & (|page_rom[3:2]);
+`endif
+
 wire vsdmiso;
-wire sdmosi;
-wire sdmiso = vsd_sel ? vsdmiso : SD_MISO; 
+assign sdmiso = vsd_sel ? vsdmiso : SD_MISO; 
 
 sd_card sd_card
 (
@@ -1517,7 +1541,6 @@ wire        tape_dout_en;
 wire        tape_turbo;
 wire  [7:0] tape_dout;
 wire        tape_led;
-wire        tape_loaded;
 wire        tape_vin;
 
 smart_tape tape
@@ -1567,7 +1590,7 @@ always @(posedge clk_sys) begin
 	else tape_act <= 0;
 end
 
-wire tape_aud    = ~status[1] & (tape_act ? ~tape_vin : tape_adc_act & ~tape_adc);
+assign tape_aud = ~status[1] & (tape_act ? ~tape_vin : tape_adc_act & ~tape_adc);
 wire ula_tape_in = tape_act ? ~tape_vin : tape_adc_act ? ~tape_adc : (ear_out | (~status[7] & mic_out));
 
 wire tape_adc, tape_adc_act;
@@ -1581,7 +1604,6 @@ ltc2308_tape ltc2308_tape
 
 //////////////////  ARCH SET  //////////////////
 
-reg       arch_set = 0;
 reg [5:0] arch;
 reg       arch_reset = 0;
 reg [7:0] arch_timeout = 0;
@@ -1613,13 +1635,10 @@ end
 
 //////////////////  SNAPSHOT  //////////////////
 
-wire [211:0] snap_REG;
-wire         snap_REGSet;
 wire  [24:0] snap_addr;
 wire   [7:0] snap_data;
 wire         snap_wr;
 wire         snap_reset;
-wire         snap_hwset;
 wire   [5:0] snap_hw;
 wire  [31:0] snap_status;
 wire   [2:0] snap_border;
@@ -1687,14 +1706,9 @@ always @(posedge clk_sys) begin
 	end
 end
 
-wire        ss_active;
-wire        ss_joy_block;
 wire        ss_stop_req;
 wire        ss_stopped;
 wire        ss_freezing;
-wire        ss_cpu_reset;
-wire[211:0] ss_dir;
-wire        ss_dir_set;
 wire        ss_set_ports;
 wire  [2:0] ss_new_border;
 wire        ss_new_ear;
@@ -1704,8 +1718,6 @@ wire  [7:0] ss_new_1ffd;
 wire  [3:0] ss_bank;
 wire        ss_dout_en;
 wire  [7:0] ss_dout;
-wire  [7:0] ss_ula_q;
-wire  [2:0] ss_ula_border;
 
 wire [63:0] ss_rtc;
 wire [31:0] ss_timestamp;
