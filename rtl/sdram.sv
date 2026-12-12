@@ -35,11 +35,7 @@ module sdram
 `endif
                                   //
                                   // SDRAM_* - signals to the MT48LC16M16 chip
-`ifdef MISTER_DE25
    inout      [15:0] SDRAM_DQ,    // 16 bit bidirectional data bus
-`else
-   inout  reg [15:0] SDRAM_DQ,    // 16 bit bidirectional data bus
-`endif
    output reg [12:0] SDRAM_A,     // 13 bit multiplexed address bus
    output reg        SDRAM_DQML,  // two byte masks
    output reg        SDRAM_DQMH,  // 
@@ -58,6 +54,13 @@ module sdram
    input             rd,          // cpu requests read
    output reg        ready        // dout is valid. Ready to accept new read/write.
 );
+
+`ifdef MISTER_DE25
+// SDRAM_CLK runs from user mode (PLL_REFCLK): keep the bus at NOP until clk_sys starts the init walk.
+reg  [2:0] command = 3'b111;
+`else
+reg  [2:0] command;
+`endif
 
 assign SDRAM_CKE  = 1;
 assign SDRAM_nCS  = 0;
@@ -95,24 +98,14 @@ wire [2:0] CMD_AUTO_REFRESH    = 3'b001;
 wire [2:0] CMD_LOAD_MODE       = 3'b000;
 
 reg [13:0] refresh_count = startup_refresh_max - sdram_startup_cycles;
-`ifdef MISTER_DE25
-// SDRAM_CLK runs from user mode (PLL_REFCLK): keep the bus at NOP until clk_sys starts the init walk.
-reg  [2:0] command = 3'b111;
-`else
-reg  [2:0] command;
-`endif
 reg [24:0] save_addr;
 
 reg [15:0] data;
 assign dout = save_addr[0] ? data[15:8] : data[7:0];
 
-`ifdef MISTER_DE25
 reg [15:0] dq_out;
 reg        dq_oe = 0;
 assign SDRAM_DQ = dq_oe ? dq_out : 16'bZ;
-`endif
-
-reg save_we = 1;
 
 typedef enum
 {
@@ -126,16 +119,10 @@ typedef enum
 	STATE_IDLE_4, STATE_IDLE_5, STATE_IDLE_6, STATE_IDLE_7
 } state_t;
 
-`ifdef MISTER_DE25
-// Quartus Pro re-applies an initializer inside an always block on every clock (Warning 16754),
-// pinning state at STATE_STARTUP and constant-folding the read/write FSM out of the netlist.
+reg save_we = 1;
 state_t state = STATE_STARTUP;
-`endif
 
 always @(posedge clk) begin
-`ifndef MISTER_DE25
-	state_t state = STATE_STARTUP;
-`endif
 	reg old_we, old_rd;
 `ifdef MISTER_DE25
 	// Measured on the fitted netlist (Slow 100C): SDRAM_CLK reaches PIN_R11 in 7.13 ns after the PLL
@@ -153,13 +140,9 @@ always @(posedge clk) begin
 	reg        new_we;
 	reg        new_rd;
 
-`ifdef MISTER_DE25
 	dq_oe <= 0;
 	// Load dq_out every clock without an enable so it shares the IOB enable with dq_oe (Retro25).
 	dq_out <= {new_data[7:0], new_data[7:0]};
-`else
-	SDRAM_DQ <= 16'bZ;
-`endif
 	command  <= CMD_NOP;
 	refresh_count  <= refresh_count+1'b1;
 
@@ -250,16 +233,15 @@ always @(posedge clk) begin
 			SDRAM_A     <= {save_we & ~save_addr[0], save_we & save_addr[0], 2'b10, save_addr[22:14]};
 			if(save_we) begin
 				command  <= CMD_WRITE;
-`ifdef MISTER_DE25
 				dq_oe    <= 1;
+				ready    <= 1;
+`ifdef MISTER_DE25
 				// IS42VM16320G-6 tDAL = tWR + tRP = 32 ns: 3 clocks at 112 MHz (26.8 ns) are too short
 				// before the next CMD_ACTIVE; 4 clocks (35.7 ns) via STATE_IDLE_3 meet tDAL.
 				state    <= STATE_IDLE_3;
 `else
-				SDRAM_DQ <= {new_data[7:0], new_data[7:0]};
 				state    <= STATE_IDLE_2;
 `endif
-				ready    <= 1;
 			end
 			else begin
 				command  <= CMD_READ;
