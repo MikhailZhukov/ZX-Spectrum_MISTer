@@ -87,6 +87,7 @@ set_global_assignment -name SYSTEMVERILOG_FILE [file join $::quartus(qip_path) .
 set_global_assignment -name SYSTEMVERILOG_FILE [file join $::quartus(qip_path) ../rtl/ula.sv ]
 set_global_assignment -name SYSTEMVERILOG_FILE [file join $::quartus(qip_path) ../rtl/lightgun.sv ]
 set_global_assignment -name SYSTEMVERILOG_FILE [file join $::quartus(qip_path) ../rtl/tape.sv ]
+set_global_assignment -name SYSTEMVERILOG_FILE [file join $::quartus(qip_path) ../rtl/tape_info.sv ]
 set_global_assignment -name VHDL_FILE [file join $::quartus(qip_path) ../rtl/tzxplayer.vhd ]
 set_global_assignment -name SYSTEMVERILOG_FILE [file join $::quartus(qip_path) ../rtl/pzxplayer.sv ]
 set_global_assignment -name VERILOG_FILE [file join $::quartus(qip_path) ../rtl/mouse.v ]

@@ -145,9 +145,10 @@ Go to [releases](https://github.com/MiSTer-devel/ZX-Spectrum_MISTer/tree/master/
 ### DE25-Nano port (Quartus Pro 26.3, generation 1)
 
 This branch (`de25-zx`) ports the core to the **Terasic DE25-Nano** (Agilex 5) using the MiSTer `de25-framework`
-(`Template_MiSTer`, branch `de25-framework`) and **Quartus Pro 26.3**. It targets the HPS-first **generation 1**
-base image (`ghrd.hps.jic`, HPS IO hash `DF9589F2…`). Changes to shared RTL are guarded by `MISTER_DE25` or only
-fix declaration order, so the DE10 build is unaffected.
+(`Template_MiSTer`, branch `de25-framework` at `dafd630`, **route A** with the runtime-reconfigurable `pll_pix`
+and optional Si5332) and **Quartus Pro 26.3**. It targets the HPS-first **generation 1** base image (`ghrd.hps.jic`,
+HPS IO hash `DF9589F2…`). Changes to shared RTL are guarded by `MISTER_DE25` or only fix declaration order, so the
+DE10 build is unaffected.
 
 **Building**
 
@@ -155,12 +156,13 @@ fix declaration order, so the DE10 build is unaffected.
 2. Build with Quartus Pro 26.3 (Agilex 5 licence required):
    - with a local Quartus install: `QUARTUS_RUN=$PWD/de25/tools/quartus-local.sh sh de25/tools/build.sh`
    - or with the pinned container (`de25/tools/quartus-image.sh`): `de25/tools/build.sh`
-3. Copy `output_files/ZX-Spectrum_DE25.core.rbf` to `_Other/ZX-Spectrum_DE25.rbf` on the MiSTer data partition
+3. Copy `output_files/ZX-Spectrum_DE25.core.rbf` to `_Computer/ZX-Spectrum_DE25.rbf` on the MiSTer data partition
    (the matching `.json` manifest can sit beside it).
 
 The 256 KiB `boot.rom` is preloaded from on-chip M20K (`rtl/boot_rom.mif`) into SDRAM at `0x150000` before the
-Z80 is released, so no `boot.rom` upload from Main is needed. Images are built for a **50 MHz** `CLOCK1_50`
-reference by default (`DE25_REFCLK_MHZ=100` builds the 100 MHz variant).
+Z80 is released, so no `boot.rom` upload from Main is needed. Images are built for a **50 MHz** reference
+(`DE25_REFCLK_MHZ=50`, the default; route A's `pll_pix` requires 50 MHz on V16, so the 100 MHz variant is not
+supported). On route A the core's clocks run from BF23 and never depend on the HDMI pixel clock.
 
 **Verified on a DE25-Nano (generation 1 base)**
 
